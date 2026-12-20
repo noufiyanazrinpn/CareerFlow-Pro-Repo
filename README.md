@@ -44,27 +44,16 @@ The backend is a modular-monolith starting point. Web and mobile clients are int
 
 ### 1. Clone and install
 
-```bash
-git clone https://github.com/YOUR_USERNAME/careerflow-ai.git
-cd careerflow-ai
+git clone https://github.com/noufiyanazrinpn/CareerFlow-Pro-Repo.git
+cd CareerFlow-Pro-Repo
 npm install
-```
 
 ### 2. Configure the API
 
-Copy `.env.example` to `apps/api/.env` and set the MongoDB URI and a strong JWT secret.
-
-```bash
-# macOS / Linux
-cp .env.example apps/api/.env
-
-# Windows PowerShell
 Copy-Item .env.example apps/api/.env
-```
 
 Example:
 
-```env
 PORT=5000
 CLIENT_URL=http://localhost:5173
 MONGODB_URI=mongodb://127.0.0.1:27017/careerflow
@@ -74,7 +63,6 @@ AI_BASE_URL=https://api.openai.com/v1
 AI_API_KEY=your-provider-api-key
 AI_MODEL=gpt-4o-mini
 AI_TIMEOUT_MS=30000
-```
 
 The AI settings use an OpenAI-compatible Chat Completions endpoint. For another compatible provider, change `AI_BASE_URL`, `AI_API_KEY` and `AI_MODEL`. Provider-specific differences may require adapting `apps/api/src/ai.ts`.
 
@@ -84,21 +72,7 @@ Start your local MongoDB service, or use a MongoDB Atlas connection string in `M
 
 ### 4. Run the web app and API
 
-From the repository root:
-
-```bash
 npm run dev
-```
-
-- Web: http://localhost:5173
-- API health: http://localhost:5000/api/v1/health
-
-Alternatively, run separately:
-
-```bash
-npm run dev:api
-npm run dev:web
-```
 
 ### 5. Use the application
 
@@ -129,13 +103,9 @@ Protected endpoints expect `Authorization: Bearer <token>`.
 
 The mobile app currently includes a light-theme dashboard and BLoC-based sample state.
 
-```bash
 cd apps/mobile
 flutter pub get
 flutter run
-```
-
-The API client, authentication flow and live data synchronization are intended for the next mobile milestone.
 
 ## Build
 
