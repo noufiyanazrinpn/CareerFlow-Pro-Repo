@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # CareerFlow AI
 
 **An open-source AI-powered career management platform.**
@@ -175,3 +176,6 @@ Issues and pull requests are welcome. Please describe the problem, include repro
 ## License
 
 Released under the MIT License. See [LICENSE](LICENSE).
+=======
+# ChatGpt-Pro-Repo
+>>>>>>> origin/main
