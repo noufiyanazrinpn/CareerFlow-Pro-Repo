@@ -9,8 +9,28 @@ import { z } from "zod";
 import { env } from "./config.js";
 import { User, Job, ResumeAnalysis } from "./models.js";
 import { aiProvider } from "./ai.js";
+import multer from "multer";
+import { extractPdfText } from "./pdf.js";
 
 const app = express();
+const resumeUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 5 * 1024 * 1024,
+    files: 1,
+  },
+  fileFilter: (_req, file, callback) => {
+    if (
+      file.mimetype !== "application/pdf" ||
+      !file.originalname.toLowerCase().endsWith(".pdf")
+    ) {
+      return callback(new Error("Only PDF files are allowed."));
+    }
+
+    callback(null, true);
+  },
+});
+
 app.use(helmet());
 app.use(cors({ origin: env.CLIENT_URL.split(",").map(s => s.trim()), credentials: true }));
 app.use(express.json({ limit: "1mb" }));
@@ -141,6 +161,71 @@ app.get("/api/v1/ai/analyses", auth, asyncRoute(async (req, res) => {
   const items = await ResumeAnalysis.find({ userId: req.userId }).sort({ createdAt: -1 }).limit(30);
   return res.json(items);
 }));
+
+
+app.post(
+  "/api/v1/ai/resume-upload",
+  auth,
+  (req, res, next) => {
+    resumeUpload.single("resume")(req, res, (error) => {
+      if (error instanceof multer.MulterError) {
+        if (error.code === "LIMIT_FILE_SIZE") {
+          return res.status(413).json({
+            message: "PDF must be 5 MB or smaller.",
+          });
+        }
+
+        return res.status(400).json({
+          message: "Invalid file upload.",
+        });
+      }
+
+      if (error) {
+        return res.status(400).json({
+          message: error.message,
+        });
+      }
+
+      next();
+    });
+  },
+  asyncRoute(async (req, res) => {
+    if (!req.file) {
+      return res.status(400).json({
+        message: "Please upload a PDF resume.",
+      });
+    }
+
+    // Check the PDF file signature.
+    const signature = req.file.buffer.subarray(0, 5).toString();
+
+    if (signature !== "%PDF-") {
+      return res.status(400).json({
+        message: "The uploaded file is not a valid PDF.",
+      });
+    }
+
+    const resumeText = await extractPdfText(req.file.buffer);
+
+    if (resumeText.length < 80) {
+      return res.status(400).json({
+        message: "The PDF does not contain enough readable resume text.",
+      });
+    }
+
+    if (resumeText.length > 20000) {
+      return res.status(400).json({
+        message: "Extracted resume text exceeds the 20,000 character limit.",
+      });
+    }
+
+    return res.json({
+      message: "Resume text extracted successfully.",
+      resumeText,
+      characterCount: resumeText.length,
+    });
+  }),
+);
 
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   if (err instanceof z.ZodError) return res.status(400).json({ message: "Invalid request.", issues: err.issues });

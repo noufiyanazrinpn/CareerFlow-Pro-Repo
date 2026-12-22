@@ -1,3 +1,4 @@
+import 'package:careerflow_mobile/features/resume/presentation/resume_cubit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:careerflow_mobile/features/dashboard/data/dashboard_repository.dart';
@@ -8,6 +9,8 @@ import 'package:careerflow_mobile/features/auth/presentation/auth_cubit.dart';
 import 'package:careerflow_mobile/features/auth/presentation/pages/login_page.dart';
 import 'package:careerflow_mobile/features/dashboard/presentation/pages/add_application_page.dart';
 import 'features/dashboard/presentation/pages/application_details_page.dart';
+import 'features/resume/data/resume_repository.dart';
+import 'features/resume/presentation/pages/resume_analyzer_page.dart';
 
 void main() {
   runApp(const CareerFlowApp());
@@ -35,6 +38,11 @@ class CareerFlowApp extends StatelessWidget {
             apiClient: context.read<ApiClient>(),
           ),
         ),
+        RepositoryProvider<ResumeRepository>(
+          create: (context) => ResumeRepository(
+            context.read<ApiClient>().dio,
+          ),
+        ),
       ],
       child: MultiBlocProvider(
         providers: [
@@ -46,6 +54,11 @@ class CareerFlowApp extends StatelessWidget {
           BlocProvider<DashboardCubit>(
             create: (context) => DashboardCubit(
               context.read<DashboardRepository>(),
+            ),
+          ),
+          BlocProvider<ResumeCubit>(
+            create: (context) => ResumeCubit(
+              context.read<ResumeRepository>(),
             ),
           ),
         ],
@@ -367,6 +380,7 @@ class _DashboardPageState extends State<DashboardPage> {
                     ),
                   ),
                 ),
+
               const SizedBox(height: 12),
               FilledButton.icon(
                 onPressed: () async {
@@ -378,7 +392,30 @@ class _DashboardPageState extends State<DashboardPage> {
                 },
                 icon: const Icon(Icons.add),
                 label: const Text('Add application'),
-              )
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const ResumeAnalyzerPage(),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.auto_awesome),
+                label: const Text('AI Resume Analyzer'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF7768E8),
+                  minimumSize: const Size(double.infinity, 52),
+                  side: const BorderSide(
+                    color: Color(0xFF7768E8),
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+
             ],
           );
         },
