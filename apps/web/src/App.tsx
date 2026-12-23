@@ -81,7 +81,7 @@ const emptyProfile: CareerProfile = {
 export default function App() {
   const dispatch = useDispatch();
   const {token,user,jobs,demo,loggedOut} = useSelector((s:RootState)=>s);
-  const [page,setPage] = useState("Overview");
+  const [page,setPage] = useState("Home");
   const [query,setQuery] = useState("");
   const [showModal,setShowModal] = useState(false);
   const [showAuth,setShowAuth] = useState(false);
@@ -129,7 +129,7 @@ useEffect(() => {
     setAiResult(null);
     setMenuOpen(false);
   } else if (token) {
-    setPage("Overview");
+    setPage("Home");
   }
 }, [token, loggedOut]);
 
@@ -280,7 +280,7 @@ function addEducation() {
     setAiResult(null);
     setMenuOpen(false);
   } else if (token) {
-    setPage("Overview");
+    setPage("Home");
   }
 }, [token, demo]);
 
