@@ -80,10 +80,14 @@ const emptyProfile: CareerProfile = {
 
 export default function App() {
   const dispatch = useDispatch();
-  const {token,user,jobs,demo,loggedOut} = useSelector((s:RootState)=>s);
-  const [page,setPage] = useState("Home");
+  const token = useSelector((s: RootState) => s.token);
+  const user = useSelector((s: RootState) => s.user);
+  const jobs = useSelector((s: RootState) => s.jobs);
+  const demo = useSelector((s: RootState) => s.demo);
+  const loggedOut = useSelector((s: RootState) => s.loggedOut);  const [page,setPage] = useState("Home");
   const [query,setQuery] = useState("");
   const [showModal,setShowModal] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [showAuth,setShowAuth] = useState(false);
   const [menuOpen,setMenuOpen] = useState(false);
   const [notice,setNotice] = useState("");
@@ -122,7 +126,7 @@ export default function App() {
 }, [token]);
 
 useEffect(() => {
-  if (loggedOut) {
+  if (!token) {
     setPage("Home");
     setShowModal(false);
     setShowAuth(false);
@@ -156,29 +160,80 @@ useEffect(() => {
   }
 }
 
-  async function saveJob(data:{company:string;title:string;location:string;status:JobStatus}) {
+  async function saveJob(data: {
+    company: string;
+    title: string;
+    location: string;
+    status: JobStatus;
+  }) {
+    if (saving) return;
+
+    setSaving(true);
+
     try {
-      if(token) {
-        const r=await api.post("/jobs",data);
-        dispatch(setJobs([r.data,...jobs]));
+      if (token) {
+        const r = await api.post("/jobs", data);
+        dispatch(setJobs([r.data, ...jobs]));
+        await refreshAnalytics();
       } else {
-        dispatch(addDemoJob({_id:crypto.randomUUID(),...data,updatedAt:new Date().toISOString()}));
+        dispatch(addDemoJob({
+          _id: crypto.randomUUID(),
+          ...data,
+          updatedAt: new Date().toISOString()
+        }));
       }
-      setShowModal(false); setNotice("Application added successfully.");
-    } catch { setNotice("Unable to save application. Please try again."); }
-  }
-  async function changeStatus(job:Job,status:JobStatus) {
-    if(token) {
-      try { const r=await api.patch(`/jobs/${job._id}`,{status}); dispatch(setJobs(jobs.map(j=>j._id===job._id?r.data:j))); }
-      catch { setNotice("Could not update application."); }
-    } else dispatch(setJobs(jobs.map(j=>j._id===job._id?{...j,status}:j)));
-  }
-  async function deleteJob(job:Job) {
-    if(token) {
-      try { await api.delete(`/jobs/${job._id}`); } catch { setNotice("Could not delete application."); return; }
+
+      setShowModal(false);
+      setNotice("Application added successfully.");
+    } catch {
+      setNotice("Unable to save application. Please try again.");
+    } finally {
+      setSaving(false);
     }
-    dispatch(setJobs(jobs.filter(j=>j._id!==job._id)));
   }
+
+  async function changeStatus(job: Job, status: JobStatus) {
+  if (token) {
+    try {
+      const r = await api.patch(`/jobs/${job._id}`, { status });
+
+      dispatch(setJobs(
+        jobs.map(j => j._id === job._id ? r.data : j)
+      ));
+
+      await refreshAnalytics();
+      setNotice("Application status updated.");
+    } catch {
+      setNotice("Could not update application.");
+    }
+  } else {
+    dispatch(setJobs(
+      jobs.map(j =>
+        j._id === job._id
+          ? { ...j, status, updatedAt: new Date().toISOString() }
+          : j
+      )
+    ));
+  }
+}
+
+  async function deleteJob(job: Job) {
+  if (token) {
+    try {
+      await api.delete(`/jobs/${job._id}`);
+    } catch {
+      setNotice("Could not delete application.");
+      return;
+    }
+  }
+
+  dispatch(setJobs(jobs.filter(j => j._id !== job._id)));
+
+  if (token) {
+    await refreshAnalytics();
+  }
+}
+
   async function analyze() {
     if(!token) { setShowAuth(true); return; }
     const resumeText=prompt("Paste your resume text (at least 80 characters):");
@@ -273,23 +328,54 @@ function addEducation() {
     } catch(e:any) { setNotice(e?.response?.data?.message || "Authentication failed."); }
   }
 
-    useEffect(() => {
+    
+
+useEffect(() => {
   if (!token && !demo) {
     setPage("Home");
     setShowModal(false);
     setAiResult(null);
     setMenuOpen(false);
-  } else if (token) {
-    setPage("Home");
+    return;
   }
-}, [token, demo]);
+
+  if (!token) return;
+
+  setPage("Home");
+
+  const controller = new AbortController();
+
+  const loadDashboard = async () => {
+    try {
+      const [jobsResponse, analyticsResponse] = await Promise.all([
+        api.get("/jobs", { signal: controller.signal }),
+        api.get("/analytics/overview", { signal: controller.signal })
+      ]);
+
+      if (controller.signal.aborted) return;
+
+      dispatch(setJobs(jobsResponse.data));
+      setAnalytics(analyticsResponse.data);
+    } catch {
+      if (controller.signal.aborted) return;
+
+      setNotice("Could not load dashboard data. Please refresh.");
+    }
+  };
+
+  loadDashboard();
+
+  return () => {
+    controller.abort();
+  };
+}, [token, demo, dispatch]);
 
   const nav = [
     {label:"WORKSPACE",items:[["Overview",LayoutDashboard],["Applications",BriefcaseBusiness],["AI Studio",Sparkles],["Resume",FileText],["Interviews",CalendarDays]]},
     {label:"INSIGHTS",items:[["Analytics",TrendingUp],["Career profile",Users]]}
   ] as const;
 
-  if (loggedOut) {
+  if (!token) {
   return (
     <div className="public-home">
       <nav className="public-home-nav">
@@ -335,7 +421,8 @@ function addEducation() {
       <div className="brand"><div className="brand-mark"><Sparkles size={19}/></div><span>careerflow<span className="brand-ai">.ai</span></span><button className="mobile-close icon-btn" onClick={()=>setMenuOpen(false)}><X size={18}/></button></div>
       <div className="workspace-switch"><div className="avatar avatar-purple">CF</div><div><strong>Personal workspace</strong><small>Free plan</small></div><ChevronDown size={15}/></div>
       <nav>{nav.map(group=><div className="nav-group" key={group.label}><p>{group.label}</p>{group.items.map(([label,Icon])=><button key={label} className={`nav-link ${page===label?"active":""}`} onClick={()=>{setPage(label);setMenuOpen(false);}}><Icon size={18}/>{label}{label==="AI Studio"&&<span className="nav-new">NEW</span>}</button>)}</div>)}</nav>
-      <div className="sidebar-bottom"><div className="upgrade-card"><div className="upgrade-icon"><Sparkles size={17}/></div><strong>Make your next move</strong><p>Get clearer insights into your career journey.</p><button onClick={()=>setPage("AI Studio")}>Explore AI Studio <ArrowUpRight size={14}/></button></div><button className="nav-link"><Settings size={18}/>Settings</button><button className="nav-link"><CircleHelp size={18}/>Help & support</button><div className="profile-mini"><div className="avatar avatar-green">{user?.name?.slice(0,1).toUpperCase()||"A"}</div><div><strong>{user?.name||"Alex Morgan"}</strong><small>{user?.email||"alex@example.com"}</small></div><button
+      <div className="sidebar-bottom"><div className="upgrade-card"><div className="upgrade-icon"><Sparkles size={17}/></div><strong>Make your next move</strong><p>Get clearer insights into your career journey.</p><button onClick={()=>setPage("AI Studio")}>Explore AI Studio <ArrowUpRight size={14}/></button></div><button className="nav-link"><Settings size={18}/>Settings</button><button className="nav-link"><CircleHelp size={18}/>Help & support</button><div className="profile-mini"><div className="avatar avatar-green">{user?.name?.slice(0,1).toUpperCase() || "G"}</div><div><strong>{user?.name || "Guest"}</strong>
+<small>{user?.email || "Not signed in"}</small></div><button
   className="logout-btn"
   onClick={() => {
     dispatch(logout());
@@ -477,13 +564,41 @@ page==="Career profile"?<div className="profile-editor">
 <div className="panel"><div className="panel-heading"><div><h3>Application insights</h3><p>Your activity over the last six weeks</p></div></div><div className="chart-wrap"><ResponsiveContainer width="100%" height="100%"><AreaChart data={chartData}><defs><linearGradient id="applicationFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#7768e8" stopOpacity={.22}/><stop offset="95%" stopColor="#7768e8" stopOpacity={0}/></linearGradient></defs><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#edf0f5"/><XAxis dataKey="week" axisLine={false} tickLine={false}/><YAxis axisLine={false} tickLine={false}/><Tooltip/><Area type="monotone" dataKey="applications" stroke="#7768e8" strokeWidth={2.5} fill="url(#applicationFill)"/></AreaChart></ResponsiveContainer></div></div>:<>
           <div className="stats-grid"><Stat icon={<BriefcaseBusiness size={19}/>} label="Total applications" value={stats.total} change="+12.5%" tone="purple"/><Stat icon={<Activity size={19}/>} label="In progress" value={stats.applied+stats.interviews} change="Active" tone="blue"/><Stat icon={<CalendarDays size={19}/>} label="Interviews" value={stats.interviews} change="Keep going" tone="orange"/><Stat icon={<Target size={19}/>} label="Offers received" value={stats.offers} change="Your wins" tone="green"/></div>
           <div className="dashboard-grid"><section className="panel activity-panel"><div className="panel-heading"><div><h3>Application activity</h3><p>Your application momentum over time</p></div><button className="select-like">Last 6 weeks <ChevronDown size={14}/></button></div><div className="chart-wrap"><ResponsiveContainer width="100%" height="100%"><AreaChart data={chartData}><defs><linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#7768e8" stopOpacity={.20}/><stop offset="100%" stopColor="#7768e8" stopOpacity={0}/></linearGradient></defs><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#edf0f5"/><XAxis dataKey="week" axisLine={false} tickLine={false} tick={{fill:"#9aa1b2",fontSize:11}}/><YAxis axisLine={false} tickLine={false} tick={{fill:"#9aa1b2",fontSize:11}}/><Tooltip contentStyle={{border:"1px solid #edf0f5",borderRadius:12,boxShadow:"0 8px 30px #20243a12"}}/><Area type="monotone" dataKey="applications" stroke="#7768e8" strokeWidth={2.5} fill="url(#fill)"/></AreaChart></ResponsiveContainer></div><div className="chart-legend"><span><i className="legend-purple"/> Applications</span><span><i className="legend-gray"/> Weekly activity</span></div></section>
-          <section className="panel progress-panel"><div className="panel-heading"><div><h3>Application progress</h3><p>Where things stand</p></div><button className="icon-btn"><MoreHorizontal size={19}/></button></div><div className="progress-ring-wrap"><div className="progress-ring"><div><strong>{stats.total?Math.round((stats.interviews+stats.offers)/stats.total*100):0}%</strong><small>Progressed</small></div></div></div><div className="progress-rows"><Progress label="Applied" count={stats.applied} total={stats.total} color="#8173e9"/><Progress label="Interview" count={stats.interviews} total={stats.total} color="#e7a34c"/><Progress label="Offers" count={stats.offers} total={stats.total} color="#38ad82"/><Progress label="Rejected" count={jobs.filter(j=>j.status==="rejected").length} total={stats.total} color="#e27b83"/></div></section></div>
-          <section className="panel applications-panel"><div className="panel-heading"><div><h3>Recent applications</h3><p>Keep an eye on your latest opportunities</p></div><button className="text-btn" onClick={()=>setPage("Applications")}>View all <ArrowUpRight size={15}/></button></div><div className="table-toolbar"><div className="table-search"><Search size={15}/><input placeholder="Filter applications..." value={query} onChange={e=>setQuery(e.target.value)}/></div><button className="filter-btn"><Filter size={15}/> Filter</button></div><div className="table-scroll"><table><thead><tr><th>COMPANY / ROLE</th><th>LOCATION</th><th>STATUS</th><th>UPDATED</th><th></th></tr></thead><tbody>{filtered.slice(0,6).map(job=><tr key={job._id}><td><div className="company-cell"><div className="company-logo">{job.company.slice(0,1)}</div><div><strong>{job.title}</strong><small>{job.company}</small></div></div></td><td><span className="location-cell"><MapPin size={13}/>{job.location||"Not specified"}</span></td><td><select className={`status-select ${statusClass[job.status]}`} value={job.status} onChange={e=>changeStatus(job,e.target.value as JobStatus)}>{Object.entries(statusLabel).map(([v,l])=><option value={v} key={v}>{l}</option>)}</select></td><td className="date-cell">{job.updatedAt?new Date(job.updatedAt).toLocaleDateString("en",{month:"short",day:"numeric"}):"Today"}</td><td><button className="icon-btn delete-btn" title="Delete application" onClick={()=>deleteJob(job)}><Trash2 size={15}/></button></td></tr>)}</tbody></table>{filtered.length===0&&<div className="no-results">No applications found. Try another search.</div>}</div></section>
+          <section className="panel progress-panel"><div className="panel-heading"><div><h3>Application progress</h3><p>Where things stand</p></div><button className="icon-btn"><MoreHorizontal size={19}/></button></div><div className="progress-ring-wrap">
+            <div
+  className="progress-ring"
+  style={{
+    background: `conic-gradient(
+      #796be6 0% ${
+        stats.total
+          ? Math.min(100, Math.round(
+              ((stats.interviews + stats.offers) / stats.total) * 100
+            ))
+          : 0
+      }%,
+      #f0eff7 0% 100%
+    )`
+  }}
+>
+  <div>
+    <strong>
+      {stats.total
+        ? Math.min(100, Math.round(
+            ((stats.interviews + stats.offers) / stats.total) * 100
+          ))
+        : 0}%
+    </strong>
+    <small>Progressed</small>
+  </div>
+</div></div>
+            <div className="progress-rows"><Progress label="Applied" count={stats.applied} total={stats.total} color="#8173e9"/><Progress label="Interview" count={stats.interviews} total={stats.total} color="#e7a34c"/><Progress label="Offers" count={stats.offers} total={stats.total} color="#38ad82"/><Progress label="Rejected" count={jobs.filter(j=>j.status==="rejected").length} total={stats.total} color="#e27b83"/></div></section></div>
+          <section className="panel applications-panel">
+            <div className="panel-heading"><div><h3>Recent applications</h3><p>Keep an eye on your latest opportunities</p></div><button className="text-btn" onClick={()=>setPage("Applications")}>View all <ArrowUpRight size={15}/></button></div><div className="table-toolbar"><div className="table-search"><Search size={15}/><input placeholder="Filter applications..." value={query} onChange={e=>setQuery(e.target.value)}/></div><button className="filter-btn"><Filter size={15}/> Filter</button></div><div className="table-scroll"><table><thead><tr><th>COMPANY / ROLE</th><th>LOCATION</th><th>STATUS</th><th>UPDATED</th><th></th></tr></thead><tbody>{filtered.slice(0,6).map(job=><tr key={job._id}><td><div className="company-cell"><div className="company-logo">{job.company.slice(0,1)}</div><div><strong>{job.title}</strong><small>{job.company}</small></div></div></td><td><span className="location-cell"><MapPin size={13}/>{job.location||"Not specified"}</span></td><td><select className={`status-select ${statusClass[job.status]}`} value={job.status} onChange={e=>changeStatus(job,e.target.value as JobStatus)}>{Object.entries(statusLabel).map(([v,l])=><option value={v} key={v}>{l}</option>)}</select></td><td className="date-cell">{job.updatedAt?new Date(job.updatedAt).toLocaleDateString("en",{month:"short",day:"numeric"}):"Today"}</td><td><button className="icon-btn delete-btn" title="Delete application" onClick={()=>deleteJob(job)}><Trash2 size={15}/></button></td></tr>)}</tbody></table>{filtered.length===0&&<div className="no-results">No applications found. Try another search.</div>}</div></section>
         </>}
         <footer className="footer"><span>© 2026 CareerFlow AI. Built for your next chapter.</span><span><span className="live-dot"/> All systems operational</span></footer>
       </div>
     </main>
-    {showModal&&<JobModal onClose={()=>setShowModal(false)} onSave={saveJob}/>}
+    {showModal&&<JobModal onClose={()=>setShowModal(false)} onSave={saveJob} saving={saving}/>}
     {showAuth&&<AuthModal onClose={()=>setShowAuth(false)} onSubmit={authenticate}/>}
   </div>;
 }
@@ -493,9 +608,15 @@ function Stat({icon,label,value,change,tone}:{icon:ReactNode;label:string;value:
 function Progress({label,count,total,color}:{label:string;count:number;total:number;color:string}) {
   return <div className="progress-item"><div><span>{label}</span><strong>{count}</strong></div><div className="progress-track"><i style={{width:`${total?count/total*100:0}%`,background:color}}/></div></div>;
 }
-function JobModal({onClose,onSave}:{onClose:()=>void;onSave:(v:any)=>void}) {
+function JobModal({onClose,onSave,saving}:{onClose:()=>void;onSave:(v:any)=>void;saving:boolean}) {
   const [company,setCompany]=useState(""); const [title,setTitle]=useState(""); const [location,setLocation]=useState("Dubai, UAE"); const [status,setStatus]=useState<JobStatus>("saved");
-  return <div className="modal-backdrop" onMouseDown={e=>e.target===e.currentTarget&&onClose()}><form className="modal" onSubmit={e=>{e.preventDefault();onSave({company,title,location,status});}}><div className="modal-head"><div><span className="eyebrow">NEW OPPORTUNITY</span><h2>Add an application</h2></div><button type="button" className="icon-btn" onClick={onClose}><X size={18}/></button></div><label>Company name<input required value={company} onChange={e=>setCompany(e.target.value)} placeholder="e.g. Acme Technologies"/></label><label>Job title<input required value={title} onChange={e=>setTitle(e.target.value)} placeholder="e.g. Frontend Developer"/></label><label>Location<input value={location} onChange={e=>setLocation(e.target.value)}/></label><label>Current status<select value={status} onChange={e=>setStatus(e.target.value as JobStatus)}>{Object.entries(statusLabel).map(([v,l])=><option value={v} key={v}>{l}</option>)}</select></label><div className="modal-actions"><button type="button" className="btn btn-outline" onClick={onClose}>Cancel</button><button className="btn btn-primary" type="submit">Save application</button></div></form></div>;
+  return <div className="modal-backdrop" onMouseDown={e=>e.target===e.currentTarget&&onClose()}><form className="modal" onSubmit={e=>{e.preventDefault();onSave({company,title,location,status});}}><div className="modal-head"><div><span className="eyebrow">NEW OPPORTUNITY</span><h2>Add an application</h2></div><button type="button" className="icon-btn" onClick={onClose}><X size={18}/></button></div><label>Company name<input required value={company} onChange={e=>setCompany(e.target.value)} placeholder="e.g. Acme Technologies"/></label><label>Job title<input required value={title} onChange={e=>setTitle(e.target.value)} placeholder="e.g. Frontend Developer"/></label><label>Location<input value={location} onChange={e=>setLocation(e.target.value)}/></label><label>Current status<select value={status} onChange={e=>setStatus(e.target.value as JobStatus)}>{Object.entries(statusLabel).map(([v,l])=><option value={v} key={v}>{l}</option>)}</select></label><div className="modal-actions"><button type="button" className="btn btn-outline" onClick={onClose}>Cancel</button><button
+  className="btn btn-primary"
+  type="submit"
+  disabled={saving}
+>
+  {saving ? "Saving..." : "Save application"}
+</button></div></form></div>;
 }
 function AuthModal({onClose,onSubmit}:{onClose:()=>void;onSubmit:(email:string,password:string,name?:string)=>void}) {
   const [register,setRegister]=useState(true); const [name,setName]=useState(""); const [email,setEmail]=useState(""); const [password,setPassword]=useState("");

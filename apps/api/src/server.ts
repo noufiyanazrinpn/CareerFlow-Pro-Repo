@@ -120,14 +120,58 @@ app.post("/api/v1/auth/register", asyncRoute(async (req, res) => {
   return res.status(201).json({ token, user: { id: user.id, name: user.name, email: user.email } });
 }));
 
+
 app.post("/api/v1/auth/login", asyncRoute(async (req, res) => {
-  const input = z.object({ email: z.string().email(), password: z.string().min(1) }).parse(req.body);
-  const user = await User.findOne({ email: input.email.toLowerCase() });
+  const start = Date.now();
+
+  const input = z.object({
+    email: z.string().email(),
+    password: z.string().min(1)
+  }).parse(req.body);
+
+  const lookupStart = Date.now();
+
+  const user = await User.findOne({
+    email: input.email.toLowerCase()
+  });
+
+  const lookupTime = Date.now() - lookupStart;
+
+  const bcryptStart = Date.now();
+
   if (!user || !(await bcrypt.compare(input.password, user.passwordHash))) {
-    return res.status(401).json({ message: "Email or password is incorrect." });
+    console.log("Login timing:", {
+      lookupTime,
+      bcryptTime: Date.now() - bcryptStart,
+      totalTime: Date.now() - start
+    });
+
+    return res.status(401).json({
+      message: "Email or password is incorrect."
+    });
   }
-  const token = jwt.sign({}, env.JWT_SECRET, { subject: String(user._id), expiresIn: env.JWT_EXPIRES_IN as jwt.SignOptions["expiresIn"] });
-  return res.json({ token, user: { id: user.id, name: user.name, email: user.email } });
+
+  const bcryptTime = Date.now() - bcryptStart;
+
+  const token = jwt.sign({}, env.JWT_SECRET, {
+    subject: String(user._id),
+    expiresIn: env.JWT_EXPIRES_IN as jwt.SignOptions["expiresIn"]
+  });
+
+  console.log("Login timing:", {
+    lookupTime,
+    bcryptTime,
+    totalTime: Date.now() - start
+  });
+
+  return res.json({
+    token,
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email
+    }
+  });
 }));
 
 app.get("/api/v1/auth/me", auth, asyncRoute(async (req, res) => {
