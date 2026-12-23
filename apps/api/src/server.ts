@@ -13,6 +13,7 @@ import multer from "multer";
 import { extractPdfText } from "./pdf.js";
 
 const app = express();
+console.log("LOGIN_DIAGNOSTICS_VERSION: 1");
 app.set("trust proxy", 1);
 const resumeUpload = multer({
   storage: multer.memoryStorage(),
