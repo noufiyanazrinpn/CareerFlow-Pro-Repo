@@ -13,7 +13,6 @@ import multer from "multer";
 import { extractPdfText } from "./pdf.js";
 
 const app = express();
-console.log("LOGIN_DIAGNOSTICS_VERSION: 1");
 app.set("trust proxy", 1);
 const resumeUpload = multer({
   storage: multer.memoryStorage(),
@@ -123,47 +122,27 @@ app.post("/api/v1/auth/register", asyncRoute(async (req, res) => {
 }));
 
 
-app.post("/api/v1/auth/login", asyncRoute(async (req, res) => {
-  const start = Date.now();
 
+
+app.post("/api/v1/auth/login", asyncRoute(async (req, res) => {
   const input = z.object({
     email: z.string().email(),
     password: z.string().min(1)
   }).parse(req.body);
 
-  const lookupStart = Date.now();
-
   const user = await User.findOne({
     email: input.email.toLowerCase()
   });
 
-  const lookupTime = Date.now() - lookupStart;
-
-  const bcryptStart = Date.now();
-
   if (!user || !(await bcrypt.compare(input.password, user.passwordHash))) {
-    console.log("Login timing:", {
-      lookupTime,
-      bcryptTime: Date.now() - bcryptStart,
-      totalTime: Date.now() - start
-    });
-
     return res.status(401).json({
       message: "Email or password is incorrect."
     });
   }
 
-  const bcryptTime = Date.now() - bcryptStart;
-
   const token = jwt.sign({}, env.JWT_SECRET, {
     subject: String(user._id),
     expiresIn: env.JWT_EXPIRES_IN as jwt.SignOptions["expiresIn"]
-  });
-
-  console.log("Login timing:", {
-    lookupTime,
-    bcryptTime,
-    totalTime: Date.now() - start
   });
 
   return res.json({
