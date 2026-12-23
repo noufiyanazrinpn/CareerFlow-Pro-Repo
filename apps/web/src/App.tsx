@@ -41,9 +41,46 @@ const emptyAnalytics: Analytics = {
   rejected: 0
 };
 
+type Experience = {
+  company: string;
+  title: string;
+  location: string;
+  startDate: string;
+  endDate: string;
+  description: string;
+};
+
+type Education = {
+  institution: string;
+  degree: string;
+  fieldOfStudy: string;
+  startDate: string;
+  endDate: string;
+};
+
+type CareerProfile = {
+  phone: string;
+  location: string;
+  headline: string;
+  summary: string;
+  skills: string[];
+  experience: Experience[];
+  education: Education[];
+};
+
+const emptyProfile: CareerProfile = {
+  phone: "",
+  location: "",
+  headline: "",
+  summary: "",
+  skills: [],
+  experience: [],
+  education: []
+};
+
 export default function App() {
   const dispatch = useDispatch();
-  const {token,user,jobs,demo} = useSelector((s:RootState)=>s);
+  const {token,user,jobs,demo,loggedOut} = useSelector((s:RootState)=>s);
   const [page,setPage] = useState("Overview");
   const [query,setQuery] = useState("");
   const [showModal,setShowModal] = useState(false);
@@ -53,25 +90,48 @@ export default function App() {
   const [aiResult,setAiResult] = useState<any>(null);
   const [aiLoading,setAiLoading] = useState(false);
   const [analytics, setAnalytics] = useState<Analytics>(emptyAnalytics);
+  const [profile, setProfile] = useState<CareerProfile>(emptyProfile);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [skillInput, setSkillInput] = useState("");
 
   useEffect(() => {
-  if (token) {
-    Promise.all([
-      api.get("/jobs"),
-      api.get("/analytics/overview")
-    ])
-      .then(([jobsResponse, analyticsResponse]) => {
-        dispatch(setJobs(jobsResponse.data));
-        setAnalytics(analyticsResponse.data);
-      })
-      .catch(() => {
-        setNotice("Could not load your dashboard data. Please try again.");
-      });
-  } else {
-    dispatch(setJobs(demoJobs));
-    setAnalytics(emptyAnalytics);
+  if (!token) {
+    setProfile(emptyProfile);
+    return;
   }
-}, [token, dispatch]);
+
+  setProfileLoading(true);
+
+  api.get("/profile")
+    .then(response => {
+      setProfile({
+        ...emptyProfile,
+        ...response.data,
+        skills: response.data.skills || [],
+        experience: response.data.experience || [],
+        education: response.data.education || []
+      });
+    })
+    .catch(() => {
+      setNotice("Could not load your career profile.");
+    })
+    .finally(() => {
+      setProfileLoading(false);
+    });
+}, [token]);
+
+useEffect(() => {
+  if (loggedOut) {
+    setPage("Home");
+    setShowModal(false);
+    setShowAuth(false);
+    setAiResult(null);
+    setMenuOpen(false);
+  } else if (token) {
+    setPage("Overview");
+  }
+}, [token, loggedOut]);
 
   const stats = demo
   ? {
@@ -130,6 +190,82 @@ export default function App() {
     catch(e:any) { setNotice(e?.response?.data?.message || "AI analysis failed. Check API key and provider configuration."); }
     finally { setAiLoading(false); }
   }
+
+  async function saveProfile() {
+  try {
+    setProfileSaving(true);
+
+    const response = await api.put("/profile", profile);
+
+    setProfile({
+      ...emptyProfile,
+      ...response.data
+    });
+
+    setNotice("Career profile saved successfully!");
+  } catch (error: any) {
+    setNotice(
+      error?.response?.data?.message ||
+      "Could not save your career profile."
+    );
+  } finally {
+    setProfileSaving(false);
+  }
+}
+
+function addSkill() {
+  const skill = skillInput.trim();
+
+  if (!skill || profile.skills.includes(skill)) return;
+
+  setProfile(prev => ({
+    ...prev,
+    skills: [...prev.skills, skill]
+  }));
+
+  setSkillInput("");
+}
+
+function removeSkill(skill: string) {
+  setProfile(prev => ({
+    ...prev,
+    skills: prev.skills.filter(item => item !== skill)
+  }));
+}
+
+function addExperience() {
+  setProfile(prev => ({
+    ...prev,
+    experience: [
+      ...prev.experience,
+      {
+        company: "",
+        title: "",
+        location: "",
+        startDate: "",
+        endDate: "",
+        description: ""
+      }
+    ]
+  }));
+}
+
+function addEducation() {
+  setProfile(prev => ({
+    ...prev,
+    education: [
+      ...prev.education,
+      {
+        institution: "",
+        degree: "",
+        fieldOfStudy: "",
+        startDate: "",
+        endDate: ""
+      }
+    ]
+  }));
+}
+  
   async function authenticate(email:string,password:string,name?:string) {
     try {
       const r=await api.post(name?"/auth/register":"/auth/login",name?{name,email,password}:{email,password});
@@ -137,17 +273,78 @@ export default function App() {
     } catch(e:any) { setNotice(e?.response?.data?.message || "Authentication failed."); }
   }
 
+    useEffect(() => {
+  if (!token && !demo) {
+    setPage("Home");
+    setShowModal(false);
+    setAiResult(null);
+    setMenuOpen(false);
+  } else if (token) {
+    setPage("Overview");
+  }
+}, [token, demo]);
+
   const nav = [
     {label:"WORKSPACE",items:[["Overview",LayoutDashboard],["Applications",BriefcaseBusiness],["AI Studio",Sparkles],["Resume",FileText],["Interviews",CalendarDays]]},
     {label:"INSIGHTS",items:[["Analytics",TrendingUp],["Career profile",Users]]}
   ] as const;
+
+  if (loggedOut) {
+  return (
+    <div className="public-home">
+      <nav className="public-home-nav">
+        <div className="brand">
+          <span className="brand-mark">CF</span>
+          <span>CareerFlow AI</span>
+        </div>
+        <button
+          className="btn btn-primary"
+          onClick={() => setShowAuth(true)}
+        >
+          Get started / Sign in
+        </button>
+      </nav>
+
+      <section className="public-home-content">
+        <span className="eyebrow">YOUR CAREER, YOUR NEXT MOVE</span>
+        <h1>Take control of your next career move.</h1>
+        <p>
+          Track job applications, prepare for interviews, and use AI
+          to navigate your career journey with confidence.
+        </p>
+        <button
+          className="btn btn-primary"
+          onClick={() => setShowAuth(true)}
+        >
+          Get started
+        </button>
+      </section>
+
+      {showAuth && (
+        <AuthModal
+          onClose={() => setShowAuth(false)}
+          onSubmit={authenticate}
+        />
+      )}
+    </div>
+  );
+}
 
   return <div className="app-shell">
     <aside className={`sidebar ${menuOpen?"sidebar-open":""}`}>
       <div className="brand"><div className="brand-mark"><Sparkles size={19}/></div><span>careerflow<span className="brand-ai">.ai</span></span><button className="mobile-close icon-btn" onClick={()=>setMenuOpen(false)}><X size={18}/></button></div>
       <div className="workspace-switch"><div className="avatar avatar-purple">CF</div><div><strong>Personal workspace</strong><small>Free plan</small></div><ChevronDown size={15}/></div>
       <nav>{nav.map(group=><div className="nav-group" key={group.label}><p>{group.label}</p>{group.items.map(([label,Icon])=><button key={label} className={`nav-link ${page===label?"active":""}`} onClick={()=>{setPage(label);setMenuOpen(false);}}><Icon size={18}/>{label}{label==="AI Studio"&&<span className="nav-new">NEW</span>}</button>)}</div>)}</nav>
-      <div className="sidebar-bottom"><div className="upgrade-card"><div className="upgrade-icon"><Sparkles size={17}/></div><strong>Make your next move</strong><p>Get clearer insights into your career journey.</p><button onClick={()=>setPage("AI Studio")}>Explore AI Studio <ArrowUpRight size={14}/></button></div><button className="nav-link"><Settings size={18}/>Settings</button><button className="nav-link"><CircleHelp size={18}/>Help & support</button><div className="profile-mini"><div className="avatar avatar-green">{user?.name?.slice(0,1).toUpperCase()||"A"}</div><div><strong>{user?.name||"Alex Morgan"}</strong><small>{user?.email||"alex@example.com"}</small></div><button className="icon-btn" title="Log out" onClick={()=>{dispatch(logout());setNotice("Signed out.");}}><LogOut size={16}/></button></div></div>
+      <div className="sidebar-bottom"><div className="upgrade-card"><div className="upgrade-icon"><Sparkles size={17}/></div><strong>Make your next move</strong><p>Get clearer insights into your career journey.</p><button onClick={()=>setPage("AI Studio")}>Explore AI Studio <ArrowUpRight size={14}/></button></div><button className="nav-link"><Settings size={18}/>Settings</button><button className="nav-link"><CircleHelp size={18}/>Help & support</button><div className="profile-mini"><div className="avatar avatar-green">{user?.name?.slice(0,1).toUpperCase()||"A"}</div><div><strong>{user?.name||"Alex Morgan"}</strong><small>{user?.email||"alex@example.com"}</small></div><button
+  className="logout-btn"
+  onClick={() => {
+    dispatch(logout());
+    setNotice("Signed out.");
+  }}
+>
+  <LogOut size={16} />
+  <span>Log out</span>
+</button></div></div>
     </aside>
     {menuOpen&&<div className="mobile-scrim" onClick={()=>setMenuOpen(false)}/>}
     <main className="main-area">
@@ -156,7 +353,128 @@ export default function App() {
         <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/> YOUR CAREER, IN FLOW</div><h1>{page==="Overview"?"Good morning, "+(user?.name?.split(" ")[0]||"Alex")+".":page}</h1><p className="page-subtitle">{page==="Overview"?"Here's what's happening with your job search.":page==="Applications"?"Keep every opportunity moving forward.":page==="AI Studio"?"Turn your experience into your next opportunity.":"Your career journey, made clearer."}</p></div><button className="btn btn-primary" onClick={()=>setShowModal(true)}><Plus size={17}/> Add application</button></div>
         {demo&&<div className="demo-banner"><Sparkles size={16}/><span><strong>You're exploring demo mode.</strong> Your sample data is stored only in this session. Create an account to save applications to MongoDB.</span><button onClick={()=>setShowAuth(true)}>Create free account <ArrowUpRight size={14}/></button></div>}
         {notice&&<div className="notice"><span>{notice}</span><button onClick={()=>setNotice("")}><X size={15}/></button></div>}
-        {page==="AI Studio"?<section className="ai-page"><div className="ai-hero"><div className="ai-orb"><BrainCircuit size={30}/></div><div><span className="eyebrow">CAREER INTELLIGENCE</span><h2>Your next move, made smarter.</h2><p>Get a clear picture of how your experience aligns with the roles you want.</p></div></div><div className="ai-action-card"><div className="card-icon purple"><Sparkles size={20}/></div><div className="ai-action-copy"><h3>Resume match analysis</h3><p>Compare your resume against a job description to uncover strengths, gaps and actionable next steps.</p><button className="btn btn-primary" disabled={aiLoading} onClick={analyze}>{aiLoading?"Analyzing…":"Start an analysis"} <ArrowUpRight size={16}/></button></div><div className="ai-decoration"><Target size={68}/></div></div>{aiResult&&<div className="panel ai-result"><div className="panel-heading"><div><h3>Analysis results</h3><p>AI-generated guidance. Review before making changes.</p></div><span className="score">{aiResult.matchScore}% match</span></div><p>{aiResult.summary}</p><div className="skill-columns"><div><h4>Matched skills</h4>{aiResult.matchedSkills?.map((s:string)=><span className="skill-chip good" key={s}>{s}</span>)}</div><div><h4>Skills to strengthen</h4>{aiResult.missingSkills?.map((s:string)=><span className="skill-chip missing" key={s}>{s}</span>)}</div></div><h4>Recommendations</h4><ul>{aiResult.recommendations?.map((s:string)=><li key={s}>{s}</li>)}</ul></div>}</section>:page==="Resume"?<div className="panel empty-panel"><div className="empty-icon"><FileText size={25}/></div><h3>Your resume workspace</h3><p>Resume file upload and version management are planned for the next release. You can already run a text-based analysis in AI Studio.</p><button className="btn btn-primary" onClick={()=>setPage("AI Studio")}>Open AI Studio</button></div>:page==="Interviews"?<div className="panel empty-panel"><div className="empty-icon"><CalendarDays size={25}/></div><h3>Interview preparation</h3><p>Interview scheduling and AI mock interviews are on the product roadmap. Track interview-stage applications from your Applications page.</p><button className="btn btn-primary" onClick={()=>setPage("Applications")}>View applications</button></div>:page==="Career profile"?<div className="panel empty-panel"><div className="empty-icon"><Users size={25}/></div><h3>Your career profile</h3><p>Keep your professional headline, skills and preferences ready for upcoming opportunities.</p><span className="coming-pill">Profile editor coming next</span></div>:page==="Analytics"?<div className="panel"><div className="panel-heading"><div><h3>Application insights</h3><p>Your activity over the last six weeks</p></div></div><div className="chart-wrap"><ResponsiveContainer width="100%" height="100%"><AreaChart data={chartData}><defs><linearGradient id="applicationFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#7768e8" stopOpacity={.22}/><stop offset="95%" stopColor="#7768e8" stopOpacity={0}/></linearGradient></defs><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#edf0f5"/><XAxis dataKey="week" axisLine={false} tickLine={false}/><YAxis axisLine={false} tickLine={false}/><Tooltip/><Area type="monotone" dataKey="applications" stroke="#7768e8" strokeWidth={2.5} fill="url(#applicationFill)"/></AreaChart></ResponsiveContainer></div></div>:<>
+        {page==="AI Studio"?<section className="ai-page"><div className="ai-hero"><div className="ai-orb"><BrainCircuit size={30}/></div><div><span className="eyebrow">CAREER INTELLIGENCE</span><h2>Your next move, made smarter.</h2><p>Get a clear picture of how your experience aligns with the roles you want.</p></div></div><div className="ai-action-card"><div className="card-icon purple"><Sparkles size={20}/></div><div className="ai-action-copy"><h3>Resume match analysis</h3><p>Compare your resume against a job description to uncover strengths, gaps and actionable next steps.</p><button className="btn btn-primary" disabled={aiLoading} onClick={analyze}>{aiLoading?"Analyzing…":"Start an analysis"} <ArrowUpRight size={16}/></button></div><div className="ai-decoration"><Target size={68}/></div></div>{aiResult&&<div className="panel ai-result"><div className="panel-heading"><div><h3>Analysis results</h3><p>AI-generated guidance. Review before making changes.</p></div><span className="score">{aiResult.matchScore}% match</span></div><p>{aiResult.summary}</p><div className="skill-columns"><div><h4>Matched skills</h4>{aiResult.matchedSkills?.map((s:string)=><span className="skill-chip good" key={s}>{s}</span>)}</div><div><h4>Skills to strengthen</h4>{aiResult.missingSkills?.map((s:string)=><span className="skill-chip missing" key={s}>{s}</span>)}</div></div><h4>Recommendations</h4><ul>{aiResult.recommendations?.map((s:string)=><li key={s}>{s}</li>)}</ul></div>}</section>:page==="Resume"?<div className="panel empty-panel"><div className="empty-icon"><FileText size={25}/></div><h3>Your resume workspace</h3><p>Resume file upload and version management are planned for the next release. You can already run a text-based analysis in AI Studio.</p><button className="btn btn-primary" onClick={()=>setPage("AI Studio")}>Open AI Studio</button></div>:page==="Interviews"?<div className="panel empty-panel"><div className="empty-icon"><CalendarDays size={25}/></div><h3>Interview preparation</h3><p>Interview scheduling and AI mock interviews are on the product roadmap. Track interview-stage applications from your Applications page.</p><button className="btn btn-primary" onClick={()=>setPage("Applications")}>View applications</button></div>:
+page==="Career profile"?<div className="profile-editor">
+
+  <div className="panel">
+    <div className="panel-heading">
+      <div>
+        <h3>Personal information</h3>
+        <p>Tell employers about yourself.</p>
+      </div>
+    </div>
+
+    <div className="profile-form-grid">
+      <label>Professional headline
+        <input value={profile.headline} onChange={e=>setProfile({...profile,headline:e.target.value})} placeholder="e.g. Full Stack Developer"/>
+      </label>
+      <label>Phone number
+        <input value={profile.phone} onChange={e=>setProfile({...profile,phone:e.target.value})} placeholder="Your phone number"/>
+      </label>
+      <label>Location
+        <input value={profile.location} onChange={e=>setProfile({...profile,location:e.target.value})} placeholder="City, Country"/>
+      </label>
+    </div>
+
+    <label className="profile-field">Professional summary
+      <textarea value={profile.summary} onChange={e=>setProfile({...profile,summary:e.target.value})} placeholder="Describe your experience, strengths and career goals..." rows={5}/>
+    </label>
+  </div>
+
+  <div className="panel">
+    <div className="panel-heading">
+      <div>
+        <h3>Skills</h3>
+        <p>Add your technical and professional skills.</p>
+      </div>
+    </div>
+    <div className="skill-input-row">
+      <input value={skillInput} onChange={e=>setSkillInput(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();addSkill();}}} placeholder="Enter a skill"/>
+      <button type="button" className="btn btn-primary" onClick={addSkill}>Add skill</button>
+    </div>
+    <div className="profile-skills">
+      {profile.skills.map(skill=>(
+        <span className="skill-chip" key={skill}>
+          {skill}
+          <button type="button" onClick={()=>removeSkill(skill)}>×</button>
+        </span>
+      ))}
+    </div>
+  </div>
+
+  <div className="panel">
+    <div className="panel-heading">
+      <div>
+        <h3>Work experience</h3>
+        <p>Add your previous and current positions.</p>
+      </div>
+      <button type="button" className="btn btn-secondary" onClick={addExperience}>+ Add experience</button>
+    </div>
+
+    {profile.experience.map((item,index)=>(
+      <div className="profile-entry" key={index}>
+        <label>Job title
+          <input value={item.title} onChange={e=>setProfile(prev=>({...prev,experience:prev.experience.map((x,i)=>i===index?{...x,title:e.target.value}:x)}))} placeholder="Job title"/>
+        </label>
+        <label>Company
+          <input value={item.company} onChange={e=>setProfile(prev=>({...prev,experience:prev.experience.map((x,i)=>i===index?{...x,company:e.target.value}:x)}))} placeholder="Company name"/>
+        </label>
+        <label>Location
+          <input value={item.location} onChange={e=>setProfile(prev=>({...prev,experience:prev.experience.map((x,i)=>i===index?{...x,location:e.target.value}:x)}))} placeholder="Location"/>
+        </label>
+        <label>Start date
+          <input type="month" value={item.startDate} onChange={e=>setProfile(prev=>({...prev,experience:prev.experience.map((x,i)=>i===index?{...x,startDate:e.target.value}:x)}))}/>
+        </label>
+        <label>End date
+          <input type="month" value={item.endDate} onChange={e=>setProfile(prev=>({...prev,experience:prev.experience.map((x,i)=>i===index?{...x,endDate:e.target.value}:x)}))}/>
+        </label>
+        <label className="profile-field">Responsibilities
+          <textarea rows={3} value={item.description} onChange={e=>setProfile(prev=>({...prev,experience:prev.experience.map((x,i)=>i===index?{...x,description:e.target.value}:x)}))} placeholder="Describe your responsibilities and achievements..."/>
+        </label>
+        <button type="button" className="btn btn-secondary" onClick={()=>setProfile(prev=>({...prev,experience:prev.experience.filter((_,i)=>i!==index)}))}>Remove experience</button>
+      </div>
+    ))}
+  </div>
+
+  <div className="panel">
+    <div className="panel-heading">
+      <div>
+        <h3>Education</h3>
+        <p>Add your academic qualifications.</p>
+      </div>
+      <button type="button" className="btn btn-secondary" onClick={addEducation}>+ Add education</button>
+    </div>
+
+    {profile.education.map((item,index)=>(
+      <div className="profile-entry" key={index}>
+        <label>Institution
+          <input value={item.institution} onChange={e=>setProfile(prev=>({...prev,education:prev.education.map((x,i)=>i===index?{...x,institution:e.target.value}:x)}))} placeholder="University or institution"/>
+        </label>
+        <label>Degree
+          <input value={item.degree} onChange={e=>setProfile(prev=>({...prev,education:prev.education.map((x,i)=>i===index?{...x,degree:e.target.value}:x)}))} placeholder="e.g. Bachelor's degree"/>
+        </label>
+        <label>Field of study
+          <input value={item.fieldOfStudy} onChange={e=>setProfile(prev=>({...prev,education:prev.education.map((x,i)=>i===index?{...x,fieldOfStudy:e.target.value}:x)}))} placeholder="e.g. Computer Science"/>
+        </label>
+        <label>Start date
+          <input type="month" value={item.startDate} onChange={e=>setProfile(prev=>({...prev,education:prev.education.map((x,i)=>i===index?{...x,startDate:e.target.value}:x)}))}/>
+        </label>
+        <label>End date
+          <input type="month" value={item.endDate} onChange={e=>setProfile(prev=>({...prev,education:prev.education.map((x,i)=>i===index?{...x,endDate:e.target.value}:x)}))}/>
+        </label>
+        <button type="button" className="btn btn-secondary" onClick={()=>setProfile(prev=>({...prev,education:prev.education.filter((_,i)=>i!==index)}))}>Remove education</button>
+      </div>
+    ))}
+  </div>
+
+  <div className="profile-save-row">
+    <button type="button" className="btn btn-primary" disabled={profileSaving||profileLoading} onClick={saveProfile}>
+      {profileSaving?"Saving...":"Save career profile"}
+    </button>
+  </div>
+
+</div>:page==="Analytics"?
+<div className="panel"><div className="panel-heading"><div><h3>Application insights</h3><p>Your activity over the last six weeks</p></div></div><div className="chart-wrap"><ResponsiveContainer width="100%" height="100%"><AreaChart data={chartData}><defs><linearGradient id="applicationFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#7768e8" stopOpacity={.22}/><stop offset="95%" stopColor="#7768e8" stopOpacity={0}/></linearGradient></defs><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#edf0f5"/><XAxis dataKey="week" axisLine={false} tickLine={false}/><YAxis axisLine={false} tickLine={false}/><Tooltip/><Area type="monotone" dataKey="applications" stroke="#7768e8" strokeWidth={2.5} fill="url(#applicationFill)"/></AreaChart></ResponsiveContainer></div></div>:<>
           <div className="stats-grid"><Stat icon={<BriefcaseBusiness size={19}/>} label="Total applications" value={stats.total} change="+12.5%" tone="purple"/><Stat icon={<Activity size={19}/>} label="In progress" value={stats.applied+stats.interviews} change="Active" tone="blue"/><Stat icon={<CalendarDays size={19}/>} label="Interviews" value={stats.interviews} change="Keep going" tone="orange"/><Stat icon={<Target size={19}/>} label="Offers received" value={stats.offers} change="Your wins" tone="green"/></div>
           <div className="dashboard-grid"><section className="panel activity-panel"><div className="panel-heading"><div><h3>Application activity</h3><p>Your application momentum over time</p></div><button className="select-like">Last 6 weeks <ChevronDown size={14}/></button></div><div className="chart-wrap"><ResponsiveContainer width="100%" height="100%"><AreaChart data={chartData}><defs><linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#7768e8" stopOpacity={.20}/><stop offset="100%" stopColor="#7768e8" stopOpacity={0}/></linearGradient></defs><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#edf0f5"/><XAxis dataKey="week" axisLine={false} tickLine={false} tick={{fill:"#9aa1b2",fontSize:11}}/><YAxis axisLine={false} tickLine={false} tick={{fill:"#9aa1b2",fontSize:11}}/><Tooltip contentStyle={{border:"1px solid #edf0f5",borderRadius:12,boxShadow:"0 8px 30px #20243a12"}}/><Area type="monotone" dataKey="applications" stroke="#7768e8" strokeWidth={2.5} fill="url(#fill)"/></AreaChart></ResponsiveContainer></div><div className="chart-legend"><span><i className="legend-purple"/> Applications</span><span><i className="legend-gray"/> Weekly activity</span></div></section>
           <section className="panel progress-panel"><div className="panel-heading"><div><h3>Application progress</h3><p>Where things stand</p></div><button className="icon-btn"><MoreHorizontal size={19}/></button></div><div className="progress-ring-wrap"><div className="progress-ring"><div><strong>{stats.total?Math.round((stats.interviews+stats.offers)/stats.total*100):0}%</strong><small>Progressed</small></div></div></div><div className="progress-rows"><Progress label="Applied" count={stats.applied} total={stats.total} color="#8173e9"/><Progress label="Interview" count={stats.interviews} total={stats.total} color="#e7a34c"/><Progress label="Offers" count={stats.offers} total={stats.total} color="#38ad82"/><Progress label="Rejected" count={jobs.filter(j=>j.status==="rejected").length} total={stats.total} color="#e27b83"/></div></section></div>

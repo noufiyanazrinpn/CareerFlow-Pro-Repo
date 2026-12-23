@@ -12,10 +12,6 @@ export interface AIProvider {
   analyzeResume(resumeText: string, jobDescription: string): Promise<ResumeAnalysisResult>;
 }
 
-/**
- * OpenAI-compatible Chat Completions adapter. Works with providers that expose
- * the /chat/completions endpoint and accept the standard messages payload.
- */
 export class OpenAICompatibleProvider implements AIProvider {
   async analyzeResume(resumeText: string, jobDescription: string): Promise<ResumeAnalysisResult> {
     if (!env.AI_API_KEY) {

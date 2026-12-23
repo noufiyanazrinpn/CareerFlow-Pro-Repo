@@ -5,12 +5,20 @@ export type Job = {
   _id: string; company: string; title: string; location?: string;
   status: JobStatus; updatedAt?: string; salary?: string;
 };
-type State = { token: string | null; user: { name: string; email: string } | null; jobs: Job[]; demo: boolean };
+const loggedOut = localStorage.getItem("cf_logged_out") === "true";
+type State = {
+  token: string | null;
+  user: { name: string; email: string } | null;
+  jobs: Job[];
+  demo: boolean;
+  loggedOut: boolean;
+};
 const initialState: State = {
   token: localStorage.getItem("cf_token"),
   user: JSON.parse(localStorage.getItem("cf_user") || "null"),
   jobs: [],
-  demo: !localStorage.getItem("cf_token")
+  demo: !localStorage.getItem("cf_token") && !loggedOut,
+  loggedOut
 };
 const slice = createSlice({
   name: "careerflow",
@@ -20,11 +28,19 @@ const slice = createSlice({
       state.token = action.payload.token; state.user = action.payload.user; state.demo = false;
       localStorage.setItem("cf_token", action.payload.token);
       localStorage.setItem("cf_user", JSON.stringify(action.payload.user));
+      state.loggedOut = false;
+      localStorage.removeItem("cf_logged_out");
     },
     logout(state) {
-      state.token = null; state.user = null; state.demo = true; state.jobs = [];
-      localStorage.removeItem("cf_token"); localStorage.removeItem("cf_user");
-    },
+  state.token = null;
+  state.user = null;
+  state.demo = false;
+  state.loggedOut = true;
+  state.jobs = [];
+  localStorage.removeItem("cf_token");
+  localStorage.removeItem("cf_user");
+  localStorage.setItem("cf_logged_out", "true");
+},
     setJobs(state, action: PayloadAction<Job[]>) { state.jobs = action.payload; },
     addDemoJob(state, action: PayloadAction<Job>) { state.jobs.unshift(action.payload); }
   }

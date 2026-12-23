@@ -7,7 +7,7 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { env } from "./config.js";
-import { User, Job, ResumeAnalysis } from "./models.js";
+import { User, Job, ResumeAnalysis, CareerProfile } from "./models.js";
 import { aiProvider } from "./ai.js";
 import multer from "multer";
 import { extractPdfText } from "./pdf.js";
@@ -50,6 +50,51 @@ function auth(req: AuthRequest, res: Response, next: NextFunction) {
 }
 const asyncRoute = (fn: (req: AuthRequest, res: Response) => Promise<unknown>) =>
   (req: AuthRequest, res: Response, next: NextFunction) => { void fn(req, res).catch(next); };
+
+app.get("/api/v1/profile", auth, asyncRoute(async (req, res) => {
+  const profile = await CareerProfile.findOne({ userId: req.userId });
+
+  res.json(profile || {
+    phone: "",
+    location: "",
+    headline: "",
+    summary: "",
+    skills: [],
+    experience: [],
+    education: []
+  });
+}));
+
+app.put("/api/v1/profile", auth, asyncRoute(async (req, res) => {
+  const {
+    phone,
+    location,
+    headline,
+    summary,
+    skills,
+    experience,
+    education
+  } = req.body;
+
+  const profile = await CareerProfile.findOneAndUpdate(
+    { userId: req.userId },
+    {
+      $set: {
+        phone,
+        location,
+        headline,
+        summary,
+        skills,
+        experience,
+        education
+      },
+      $setOnInsert: { userId: req.userId }
+    },
+    { new: true, upsert: true, runValidators: true }
+  );
+
+  res.json(profile);
+}));
 
 app.get("/api/v1/health", (_req, res) => {
   const databaseConnected = mongoose.connection.readyState === 1;
